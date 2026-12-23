@@ -17,6 +17,8 @@ var (
 	yamlDirectiveLineRe = regexp.MustCompile(`^\s*%YAML`)
 	separatorLineRe     = regexp.MustCompile(`^\s*---\s*$`)
 	separatorPrefixRe   = regexp.MustCompile(`^\s*---\s+`)
+	// only the first '---' on a line is a document separator, e.g. '--- --- cat' holds the scalar '--- cat'
+	separatorContentRe = regexp.MustCompile(`^\s*---[ \t]+---(\s|$)`)
 )
 
 type yamlDecoder struct {
@@ -88,6 +90,12 @@ func (dec *yamlDecoder) processReadStream(reader *bufio.Reader) (io.Reader, stri
 			}
 			sb.WriteString("$yqDocSeparator$")
 			sb.WriteString(sepNewline)
+			if separatorContentRe.MatchString(line) {
+				// keep the separator in front of the content, otherwise the parser
+				// would see the second '---' at the start of the line as another separator
+				originalLine := strings.TrimLeft(line, " \t") + newline
+				return io.MultiReader(strings.NewReader(originalLine), reader), sb.String(), nil
+			}
 			// push the remainder back onto the reader and continue processing
 			reader = bufio.NewReader(io.MultiReader(strings.NewReader(remainder+newline), reader))
 			if errors.Is(err, io.EOF) && remainder == "" {
